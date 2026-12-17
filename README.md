@@ -87,3 +87,36 @@ comportamientos de AFP4, ahora con el pulsador filtrado por la MEF:
 
 Los drivers se acumulan: cada proyecto de AFP5 carga `API_GPIO`, `API_delay`
 y `API_debounce`.
+
+## AFP 6-8 - Proyecto Final: alarma ambiental con acceso Bluetooth
+
+`AFP_6_7_8_TDII_2026/Proyecto_Final_Grupo_3_2026/` — sistema de alarma
+ambiental completo: sensor de gas MQ-9 (ADC), barrera IR HW-201 (GPIO),
+display LCD 16x2 por PCF8574 (I2C), modulo Bluetooth BLE (UART) y modulo
+de reles HL-52 accionando sirena (buzzer) y extractor (motor DC).
+
+Cinco drivers nuevos sobre los tres de las AFP anteriores:
+
+| Driver | Rol |
+|--------|-----|
+| `API_Alarma` | MEF pura del sistema (INICIALIZAR -> DESARMADO <=> ARMADO -> ALARMA): recibe un struct de entradas elaboradas y devuelve un struct de salidas - no toca hardware, es portable y testeable |
+| `API_Actuadores` | Reles de sirena y ventilador (pines inyectados; PF7/PF8 en open-drain porque el HL-52 no trae jumper JD-VCC) |
+| `API_GasMQ` | Lectura del MQ-9 por ADC con promedio de 16 muestras |
+| `API_I2C_LCD` | LCD HD44780 4-bit a traves del expansor PCF8574 (dir. 0x27) |
+| `API_Bluetooth` | UART del modulo BT: TX + recepcion por interrupcion (los comandos nunca dependen del ritmo del lazo) |
+
+Detalles de implementacion:
+
+- **Todo el lazo es no bloqueante**: retardos con `API_delay` (un solo
+  SysTick para ~6 delays), RX de UART por interrupcion, tonos de
+  armado/desarmado con una mini-MEF propia accionando el rele de sirena.
+- **Comandos BT**: `ARM`, `DESARM`, `SILENCE`, `STATUS` + notificaciones
+  automaticas de la MEF. Despacho por `\n` o por silencio de linea (150 ms).
+- **Regla de seguridad**: una alarma por gas no se puede desarmar mientras
+  el gas siga presente (`NO DESARMA: GAS PRESENTE`).
+- `GAS_UMBRAL=1200` calibrado en la maqueta (464 en aire limpio, 2679 con
+  estímulo de alcohol a 12 cm).
+
+Documentacion: `informes/AFP_6..8_Grupo_3_2026.pdf` (propuesta de hardware,
+diseno de software y ensayo/montaje) + `DEFENSA_Proyecto_Final_Grupo_3_2026.pdf`
+(guia del sistema completo con las 9 discrepancias encontradas y resueltas).
