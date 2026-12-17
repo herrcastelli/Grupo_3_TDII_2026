@@ -14,6 +14,7 @@ Integrantes:
 - Plaate Iván — leg. 57363
 - Propato De Castelli Hernán — leg. 48834
 - Iratchet Franco — leg. 48346
+- Molina Angel — leg. 48396
 
 ---
 

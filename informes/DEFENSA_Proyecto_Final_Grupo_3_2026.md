@@ -2,7 +2,7 @@
 
 **Grupo 3 — Técnicas Digitales II — 2026 — NUCLEO-F429ZI**
 
-Integrantes: Plaate Iván (leg. 57363) · Propato De Castelli Hernán (leg. 48834) · Iratchet Franco (leg. 48346)
+Integrantes: Plaate Iván (leg. 57363) · Propato De Castelli Hernán (leg. 48834) · Iratchet Franco (leg. 48346) · Molina Angel (leg. 48396)
 
 > Guía para entender el proyecto completo: qué hace, cómo está armado y
 > por qué cada decisión técnica. Pensada para repasar antes de la defensa.
