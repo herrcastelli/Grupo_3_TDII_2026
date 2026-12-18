@@ -164,7 +164,7 @@ Además se corrigió un defecto del propio diagnóstico: `HAL_UART_Receive` con 
 ## 7. Trabajo restante / observaciones
 
 - Todas las interfaces quedaron verificadas con cargas reales y el sistema montado en la maqueta.
-- **Pendiente para la entrega final**: retirar de `main.c` los bloques de diagnóstico `BT_RESCUE` y `LCD_SCAN` (usan HAL directo y pines literales; se conservaron durante el desarrollo por decisión del grupo).
+- En la versión final entregada se retiraron de `main.c` los bloques de diagnóstico `BT_RESCUE` y `LCD_SCAN` (usaban HAL directo y pines literales; se conservaron durante el desarrollo por decisión del grupo).
 - Observación: el `GAS:` de ~1321 con PA0 flotante (sin sensor) queda **bajo el umbral** por casualidad — conviene no dejar PA0 sin conectar en el producto final.
 - Observación: al desexcitar el relé se detectó una caída puntual del vínculo BLE (posible pico en el rail de 5V compartido con las bobinas). Mitigación sugerida: alimentar el módulo BLE desde el regulador de la placa (CN8-9) y/o capacitor 100-470 µF + 100 nF en sus pines de alimentación.
 - Funcionalidad agregada durante el ensayo (no prevista en el diseño original): tonos de confirmación acústica por transición de estado (ARM = 2×80 ms, DESARM = 1×400 ms) generados accionando el relé de sirena con una mini-MEF no bloqueante — sonido distintivo sin hardware adicional.

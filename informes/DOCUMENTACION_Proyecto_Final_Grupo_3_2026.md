@@ -1,27 +1,25 @@
-# Defensa del Proyecto Final — Alarma Ambiental con Acceso Bluetooth
+# Documentación Técnica — Proyecto Final: Alarma Ambiental con Acceso Bluetooth
 
 **Grupo 3 — Técnicas Digitales II — 2026 — NUCLEO-F429ZI**
 
 Integrantes: Plaate Iván (leg. 57363) · Propato De Castelli Hernán (leg. 48834) · Iratchet Franco (leg. 48346) · Molina Angel (leg. 48396)
 
-> Guía para entender el proyecto completo: qué hace, cómo está armado y
-> por qué cada decisión técnica. Pensada para repasar antes de la defensa.
-> **El profe pregunta mucho sobre el CÓDIGO: la mitad de este documento
-> es filosofía de programación e implementación.**
+> Documentación técnica de referencia del sistema: qué hace, cómo está
+> construido y la justificación de cada decisión de diseño e implementación.
 
 ---
 
-## 1. El proyecto en 30 segundos
+## 1. Descripción general
 
-Es una **alarma ambiental** como la de una casa: detecta **gas** (MQ-9) e
+El sistema es una **alarma ambiental**: detecta **gas** (MQ-9) e
 **intrusión** (barrera IR), muestra el estado en un **LCD**, acciona una
-**sirena** (buzzer) y un **extractor** (motor) por relés, y se maneja
+**sirena** (buzzer) y un **extractor** (motor) por relés, y se opera
 **desde el celular por Bluetooth** o con el botón USER de la placa.
 
-Montado en una maqueta MDF que simula una habitación con la central de
+Se montó en una maqueta MDF que simula una habitación con la central de
 alarma adosada a la pared — como una instalación real.
 
-## 2. Qué hace (comportamiento visible)
+## 2. Comportamiento del sistema
 
 | Estado | Qué pasa |
 |---|---|
@@ -32,15 +30,15 @@ alarma adosada a la pared — como una instalación real.
 
 Comandos BT (app BLE, característica FFE1): `ARM`, `DESARM`, `SILENCE`, `STATUS`.
 
-Reglas de la MEF que el profe puede preguntar:
+Reglas de comportamiento de la MEF:
 
 - La **barrera solo dispara en ARMADO** (una alarma desarmada no puede sonar por intrusión).
-- El **gas dispara SIEMPRE** (incluso desarmado) — es un riesgo que no espera a que armes.
+- El **gas dispara SIEMPRE** (incluso desarmado) — es un riesgo que no espera a que el sistema esté armado.
 - `SILENCE` **no es desarmar**: apaga la sirena pero el extractor sigue y el sistema sigue en alarma.
-- `DESARM` desde alarma da un **biiiip** (400 ms). Si la alarma fue por gas y el gas sigue presente → **rechaza**: `NO DESARMA: GAS PRESENTE`. Hay que ventilar primero.
-- Los tonos suenan por **transición de estado**, no por el comando — entonces suenan igual si armás por BT o con el botón USER.
+- `DESARM` desde alarma produce un **biiiip** (400 ms). Si la alarma fue por gas y el gas sigue presente → **se rechaza**: `NO DESARMA: GAS PRESENTE`. Hay que ventilar primero.
+- Los tonos suenan por **transición de estado**, no por el comando — suenan igual si el sistema se arma por BT o con el botón USER.
 
-## 3. El hardware — componentes y por qué cada conexión
+## 3. Hardware — componentes y conexión
 
 | Componente | Rol | Conexión al MCU | Detalle crítico |
 |---|---|---|---|
@@ -49,20 +47,20 @@ Reglas de la MEF que el profe puede preguntar:
 | HW-201 (barrera IR) | Sensor digital | OUT → PA4 | **Activo-bajo**: OUT=0V detecta, 3.26V libre. Alimentado a **3.3V** porque PA4 es TTa (no tolera 5V) |
 | LCD 16×2 + PCF8574 | Display | I2C1: PB6(SCL)/PB9(SDA) | Backpack a 5V, dirección **0x27** (medida con scanner) |
 | Módulo BLE (tipo JDY-31) | Comandos | UART5: PC12(TX)/PD2(RX) @ 9600 | Se vendió como "HC-05" pero es **BLE** — cliente correcto: app BLE terminal, no puerto COM |
-| HL-52 (2 relés) | Potencia | IN1→PF7, IN2→PF8 | **Sin jumper JD-VCC** → GPIOs en **open-drain** (ver §7) |
+| HL-52 (2 relés) | Potencia | IN1→PF7, IN2→PF8 | **Sin jumper JD-VCC** → GPIOs en **open-drain** (ver §6) |
 | Buzzer 5V | Sirena | Relé 2 (NO) | **Polarizado** — al revés no suena aunque mida 4.6V |
 | Motor DC | Extractor | Relé 1 (NO) | Caja amarilla con reductor |
 | ATX | Fuente | Rails 5V/12V, **GND común con la placa** | Sin GND común nada funciona (I2C, UART, todo) |
 | USER (PC13) | Botón local | GPIO | Antirrebote 40 ms por software |
 
-**Mapa rápido de pines**: PA0=gas · PA4=barrera · PB6/PB9=I2C LCD · PC12/PD2=UART5 BT · PF7=relé vent · PF8=relé sirena · PC13=USER.
+**Mapa de pines**: PA0=gas · PA4=barrera · PB6/PB9=I2C LCD · PC12/PD2=UART5 BT · PF7=relé vent · PF8=relé sirena · PC13=USER.
 
-> **Dato**: las cargas quedaron cableadas cruzadas (buzzer en IN1, motor en IN2).
+> Las cargas quedaron cableadas cruzadas (buzzer en IN1, motor en IN2).
 > En vez de recablear, se corrigió **por firmware** invirtiendo los pines en
-> `actuadoresInit` — ejemplo de por qué los pines van por parámetro y no
+> `actuadoresInit` — posible gracias a que los pines van por parámetro y no
 > hardcodeados.
 
-## 4. La arquitectura — las 4 capas
+## 4. Arquitectura de software — las 4 capas
 
 ```
 APLICACIÓN   main.c  →  única capa que conoce el negocio
@@ -82,20 +80,19 @@ HARDWARE     MCU + módulos
 | `API_Bluetooth` | UART del módulo BT: TX + **RX por interrupción** | `btSend`, `btReadCommand`, `btUpdate` |
 | `API_Alarma` | **MEF pura** — no toca hardware | `alarmaInit`, `alarmaUpdate`, `alarmaEstado` |
 
-## 5. La filosofía del código — cómo está programado y por qué
+## 5. Estilo de programación — cómo está implementado
 
-**Esta es la sección que el profe más evalúa.** El estilo pedido por la
-cátedra se resume en 4 reglas, todas verificables en el código:
+El firmware sigue la metodología de **programación por drivers** adoptada
+por el grupo, verificable en el código:
 
-### Regla 1 — Un driver = una función bien delimitada
+### Un driver = una función bien delimitada
 
 Cada driver es **dueño de su periférico** y nada más: `API_Bluetooth` posee
 UART5, `API_GasMQ` posee el canal ADC, `API_I2C_LCD` posee I2C1,
 `API_GPIO` posee los GPIO (por eso `MX_GPIO_Init` se movió de `main.c` al
-driver). Si dos drivers necesitaran el mismo periférico, el diseño estaría
-mal — cada recurso tiene un solo dueño.
+driver). Cada recurso tiene un solo dueño.
 
-### Regla 2 — Portable: nada atado a la placa
+### Portable: nada atado a la placa
 
 Dentro de los `.c` **no hay un solo nombre de pin ni periférico literal**.
 Todo llega por parámetro al inicializar:
@@ -109,13 +106,12 @@ lcdOk = lcdInit(&hi2c1, LCD_ADDR_PCF8574);
 alarmaInit();
 ```
 
-Consecuencia real que pudimos aprovechar: al descubrir las cargas cruzadas
-de los relés se arregló **intercambiando dos argumentos**, sin tocar el
-driver. El estado interno de cada driver vive en variables `static` del
-`.c` — encapsulado, invisible desde afuera (equivalente a miembros
-privados).
+Consecuencia práctica: al descubrir las cargas cruzadas de los relés se
+corrigió **intercambiando dos argumentos**, sin tocar el driver. El estado
+interno de cada driver vive en variables `static` del `.c` — encapsulado,
+invisible desde afuera (equivalente a miembros privados).
 
-### Regla 3 — Los drivers evolucionan, no se recrean
+### Los drivers evolucionan y se reutilizan
 
 El proyecto **reutiliza** drivers de las prácticas anteriores tal cual:
 `API_GPIO` (AFP3), `API_delay` (AFP4), `API_debounce` (AFP5). Y la
@@ -124,7 +120,7 @@ composición es visible: **API_debounce usa API_delay por dentro** (un
 reusa `API_delay`. Un driver es una capa sobre la anterior, no código
 duplicado.
 
-### Regla 4 — main.c limpio: solo drivers, nada de HAL en la lógica
+### main.c limpio: solo drivers, nada de HAL en la lógica
 
 En el código de usuario de `main.c` **no hay llamadas HAL ni pines
 literales**: todo GPIO pasa por `API_GPIO`, todo timing por `API_delay`,
@@ -146,7 +142,7 @@ while (1)
 }
 ```
 
-### Los 3 patrones de código que hay que saber explicar
+### Los 3 patrones de código centrales
 
 **a) El patrón de delay no bloqueante** (API_delay):
 
@@ -179,7 +175,7 @@ alarmaUpdate(&entradas, &salidas);       /* logica pura, sin hardware */
 
 El driver recibe un struct con las entradas ya elaboradas y devuelve otro
 con las salidas pedidas (`sirena`, `ventilador`, `notificar`, `mensaje`).
-**No toca un GPIO**: se puede testear la lógica completa de la alarma en
+**No toca un GPIO**: la lógica completa de la alarma se puede testear en
 PC sin placa. `main.c` es el único que sabe que `.intruso` viene de PA4 —
 la MEF solo ve "hubo intrusión sí/no".
 
@@ -211,7 +207,7 @@ despacho del comando se completa por `\n` **o por silencio de línea de
 150 ms** (apps que no mandan terminador) evaluado en `btUpdate()` desde el
 lazo — división de responsabilidades: la ISR solo acumula, el lazo decide.
 
-## 6. Los 9 problemas reales que resolvimos
+## 6. Discrepancias encontradas durante la integración
 
 | # | Problema | Causa | Solución |
 |---|---|---|---|
@@ -223,20 +219,20 @@ lazo — división de responsabilidades: la ISR solo acumula, el lazo decide.
 | 6 | Riesgo de relés medio-activados | El HL-52 **no tiene JD-VCC**: con GPIO 3.3V quedan 1.7V residuales sobre el opto | PF7/PF8 en **open-drain**: en reposo la entrada flota a 5V → 0V en el opto |
 | 7 | Buzzer con 4.6V no sonaba | Buzzer activo **polarizado** | Invertir cables |
 | 8 | Sirena y motor cruzados | Cargas en los relés opuestos | Swap de pines por firmware |
-| 9 | Comandos BT con delay ~30s | (a) parser exigía `\n` que la app no manda → **despacho por silencio 150ms**; (b) RX por polling de 1 byte/iteración perdía bytes cuando el lazo estaba ocupado → **RX por interrupción** | Ambos fixes en API_Bluetooth |
+| 9 | Comandos BT perdidos / latencia ~30s | (a) parser exigía `\n` que la app no manda → **despacho por silencio 150ms**; (b) RX por polling de 1 byte/iteración perdía bytes cuando el lazo estaba ocupado → **RX por interrupción** | Ambos fixes en API_Bluetooth |
 
-### La historia del #9 (la más jugosa para explicar)
+### Análisis de la discrepancia más representativa (#9)
 
 La UART recibe 1 byte cada ~1 ms (9600 baud). El lazo principal tiene tramos
 de 10-25 ms (enviar notificaciones BT, escribir el LCD, promediar el ADC).
 Con polling, si llegaban bytes durante esos tramos se pisaban en el registro
-de recepción → el comando llegaba **roto** → nunca se despachaba → parecía
-"que había que esperar 30 segundos". Al pasar el RX a **interrupción**,
-cada byte entra al buffer en la ISR sin depender del ritmo del lazo →
-comandos en ráfaga, todos atendidos. Es el ejemplo real de por qué los
+de recepción → el comando llegaba **roto** → nunca se despachaba → el
+síntoma era una latencia de ~30 segundos entre comandos. Al pasar el RX a
+**interrupción**, cada byte entra al buffer en la ISR sin depender del ritmo
+del lazo → comandos en ráfaga, todos atendidos. Caso real de por qué los
 eventos asíncronos van por interrupción y no por polling.
 
-## 7. Verificación — qué se midió y qué quedó
+## 7. Verificación — mediciones
 
 | Prueba | Resultado |
 |---|---|
@@ -264,37 +260,35 @@ pico (sigue disparando con estímulos más débiles).
   no cae); grilla acústica + buzzer en el frente del panel.
 - Cortada sin compensación de kerf → los encastres cerraron bien.
 
-## 9. Preguntas del profe — de DISEÑO
+## 9. Fundamentos de las decisiones de diseño
 
-- **¿Por qué drivers y no todo en main?** Portabilidad y claridad: un driver = una función, nada hardcodeado, la lógica se testea sin placa.
-- **¿Por qué la MEF separada?** La lógica pura (entradas→salidas) se verifica sola; main solo "cablea".
-- **¿Por qué no `HAL_Delay`?** Bloquearía el lazo: el BT, la barrera y el gas dejarían de atenderse.
-- **¿Por qué RX por interrupción?** Polling de 1 byte/iteración pierde bytes cuando el lazo está ocupado (overrun).
-- **¿Por qué open-drain en los relés?** Sin JD-VCC, el nivel alto de 3.3V deja 1.7V residuales en el opto; open-drain flota a 5V y apaga limpio.
-- **¿Por qué 3.3V en la barrera?** PA4 es TTa: no tolera 5V. El módulo alimentado a 3.3V saca su salida en ese dominio.
-- **¿Por qué el divisor en el gas?** El AO del MQ-9 llega a ~5V y el ADC corta en 3.3V.
-- **¿Por qué el gas dispara siempre y la barrera no?** El gas es riesgo permanente; la intrusión solo importa con la alarma armada.
-- **¿Por qué SILENCE no desarma?** Son intenciones distintas: silenciar ≠ apagar la vigilancia.
-- **¿Cómo suenan los tonos sin PWM?** Pitidos del relé de sirena con una mini-MEF no bloqueante (patrón on/off con API_delay).
+- **Drivers en vez de código monolítico** — portabilidad y claridad: un driver = una función, nada hardcodeado, la lógica se testea sin placa.
+- **MEF como lógica pura separada** — el par `entradas→salidas` se verifica sin hardware; main solo "cablea" el mundo físico.
+- **Cero `HAL_Delay`** — bloquearía el lazo: el BT, la barrera y el gas dejarían de atenderse. Todo el timing corre por `API_delay` cooperativo.
+- **RX por interrupción** — el polling de 1 byte/iteración pierde bytes cuando el lazo está ocupado (overrun); la ISR los captura siempre.
+- **Open-drain en los relés** — sin JD-VCC, el nivel alto de 3.3V deja 1.7V residuales en el opto; open-drain flota a 5V y apaga limpio.
+- **Barrera a 3.3V** — PA4 es TTa y no tolera 5V; el módulo alimentado a 3.3V saca su salida en ese dominio.
+- **Divisor en el gas** — el AO del MQ-9 llega a ~5V y el ADC corta en 3.3V.
+- **Gas dispara siempre, barrera solo armado** — el gas es riesgo permanente; la intrusión solo importa con la alarma armada.
+- **SILENCE ≠ DESARM** — son intenciones distintas: silenciar no equivale a apagar la vigilancia.
+- **Tonos por el relé de sirena** — pitidos con una mini-MEF no bloqueante (patrón on/off con `API_delay`): confirmación acústica sin PWM ni hardware extra.
 
-## 10. Preguntas del profe — de CÓDIGO
+## 10. Fundamentos de las decisiones de implementación
 
-- **¿Qué hace `delayInit`?** Carga la duración en el struct y lo deja `running=false`. **NO arranca** — arranca `delayRead` en su primer llamado.
-- **¿Y `delayRead`?** Si no corría, arma `startTime=HAL_GetTick()` y sale; evalúa el tiempo cada llamada; al cumplirse devuelve `true` **una vez** y se rearma. Por eso una línea `if(delayRead())` = "cada X ms".
-- **¿Cómo funciona el antirrebote?** MEF de 4 estados (UP→FALLING→DOWN→RISING): el flanco se valida solo si el nivel se sostiene 40 ms (con un `delay_t` interno — **driver reusando driver**). `readKey()` devuelve `true` una vez por pulsación válida.
-- **¿Dónde vive el estado de cada driver?** En variables `static` del `.c` — privadas del módulo, como miembros privados de una clase.
-- **¿Quién inicializa los GPIOs?** `MX_GPIO_Init()` — que **vive en API_GPIO.c**, no en main: el driver es dueño de su periférico.
-- **¿Por qué `LD1_Pin` y no `GPIO_PIN_0`?** Los nombres los genera CubeMX desde el `.ioc`; usarlos evita literales y el código sigue al pin si lo remapean.
-- **¿Cómo llega un byte BT a un comando?** IRQ → `HAL_UART_RxCpltCallback` → `rxBuffer` → al `\n` o a 150 ms de silencio → `cmdReady` → `btReadCommand` → `strcmp` contra `BT_CMD_*` → flag de la MEF.
-- **¿Y si hay overrun en la UART?** `HAL_UART_ErrorCallback` rearma la recepción IT — un byte corrupto no mata el canal.
-- **¿Por qué `alarmaUpdate(&entradas, &salidas)` y no funciones de GPIO?** Porque la MEF es lógica pura: no sabe qué pin es la barrera ni qué relé es la sirena — así es portable y testeable.
-- **¿Por qué los pines se pasan por parámetro al init?** Para que el driver sirva en otra placa sin editar ni una línea — solo cambia la llamada.
-- **¿Cómo se agregaría un LED más?** Un elemento al vector `leds[]` + `LED_COUNT` — la app quedó genérica a propósito.
-- **¿Qué pasa si un comando BT llega mientras el lazo está ocupado?** Nada malo — la ISR lo acumula igual; por eso el RX es por interrupción.
-- **¿Por qué `beepStart`/`beepUpdate` y no `HAL_Delay(80)`?** El tono sería bloqueante: con delay el sistema se congela 80 ms. La mini-MEF con `delay_t` deja correr todo lo demás mientras "suena".
-- **¿Cómo compila el proyecto?** CubeIDE/make sobre HAL F4; el `.ioc` solo genera la inicialización de periféricos — la lógica es toda escrita a mano.
+- **`delayInit` no arranca** — solo carga la duración con `running=false`; `delayRead` arma en su primer llamado (`startTime=HAL_GetTick()`), evalúa en cada llamada y devuelve `true` una sola vez al cumplirse, rearmando. Por eso una línea `if(delayRead())` = "cada X ms".
+- **Antirrebote como MEF de 4 estados** — UP→FALLING→DOWN→RISING: el flanco se valida solo si el nivel se sostiene 40 ms (con un `delay_t` interno — driver reusando driver). `readKey()` devuelve `true` una vez por pulsación válida.
+- **Estado de drivers en `static`** — variables privadas del `.c`: el módulo encapsula su estado como miembros privados.
+- **`MX_GPIO_Init` en API_GPIO.c** — el driver es dueño de su periférico; la inicialización de pines no vive en main.
+- **Nombres CubeMX (`LD1_Pin`) en vez de `GPIO_PIN_0`** — el `.ioc` genera los nombres; usarlos evita literales y el código sigue al pin si lo remapean.
+- **Ruta del byte BT**: IRQ → `HAL_UART_RxCpltCallback` → `rxBuffer` → `\n` o 150 ms de silencio → `cmdReady` → `btReadCommand` → `strcmp` contra `BT_CMD_*` → flag de la MEF.
+- **`HAL_UART_ErrorCallback` rearma el RX** — un overrun no mata el canal de recepción.
+- **Pines por parámetro al init** — el mismo driver sirve en otra placa sin editar una línea: solo cambia la llamada.
+- **Vector de LEDs `leds[]` + `LED_COUNT`** — la app quedó genérica: agregar un LED = un elemento más al vector.
+- **ISR acumula, lazo decide** — si un comando llega con el lazo ocupado, la ISR lo guarda igual; por eso el RX es por interrupción.
+- **Beeps con mini-MEF y no `HAL_Delay(80)`** — el delay bloquearía el sistema 80 ms; la MEF deja correr todo lo demás mientras suena.
+- **CubeMX solo para inicialización** — el `.ioc` genera clocks/pines/periféricos; la lógica es toda escrita a mano.
 
-## 11. Números de referencia rápida
+## 11. Datos de referencia rápida
 
 - 8 drivers API propios + MEF pura · ~29 KB de firmware · 0 warnings
 - UART5 @ 9600 (BT) · I2C1 @ 100 kHz (LCD 0x27) · ADC1 12 bits (MQ-9)

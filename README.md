@@ -118,5 +118,6 @@ Detalles de implementacion:
   estímulo de alcohol a 12 cm).
 
 Documentacion: `informes/AFP_6..8_Grupo_3_2026.pdf` (propuesta de hardware,
-diseno de software y ensayo/montaje) + `DEFENSA_Proyecto_Final_Grupo_3_2026.pdf`
-(guia del sistema completo con las 9 discrepancias encontradas y resueltas).
+diseno de software y ensayo/montaje) + `DOCUMENTACION_Proyecto_Final_Grupo_3_2026.pdf`
+(referencia tecnica completa del sistema con los fundamentos de cada decision
+de diseno e implementacion).
