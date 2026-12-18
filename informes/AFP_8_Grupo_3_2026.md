@@ -22,7 +22,7 @@
 
 Objetivo: implementar, integrar y evaluar en laboratorio el sistema de **alarma ambiental con acceso Bluetooth** diseñado en las AFP previas, sobre plataforma **NUCLEO-STM32F429ZI**. El sistema integra: sensor de gas MQ-9 (ADC), barrera IR HW-201 (GPIO), display LCD 16x2 vía expansor I²C PCF8574, módulo de radio Bluetooth (puente UART↔BLE) y módulo de relés HL-52 para la sirena y el extractor.
 
-El firmware implementado en la AFP N°7 — ocho drivers propios en `Drivers/API` más la MEF de la alarma — se flasheó por ST-LINK y se verificó cada interfaz de hardware por etapas, siguiendo el plan de conexionado del diseño.
+El firmware implementado en la AFP N°7 — ocho drivers propios en `Drivers/API` más la MEF de la alarma — se flasheó por ST-LINK y se verificó cada interfaz de hardware por etapas, siguiendo el plan de conexionado del diseño. Las secciones 7 y 8 documentan la arquitectura del firmware final y los fundamentos de cada decisión de diseño e implementación.
 
 ## 2. Elementos e instrumental utilizado
 
@@ -124,7 +124,7 @@ Mediciones con el sistema montado en la maqueta, estímulo = algodón con alcoho
 
 ## 5. Análisis de discrepancias
 
-Durante la integración se encontraron **cuatro discrepancias relevantes**, todas diagnosticadas y resueltas:
+Durante la integración se encontraron **nueve discrepancias relevantes**, todas diagnosticadas y resueltas:
 
 **D1 — El módulo "HC-05" no es un HC-05 clásico.** El módulo comprado como HC-05 resultó ser un **clon BLE** (familia JDY-31/HM-10): Windows lo enumera como dispositivo Bluetooth LE (`BTHLE\Dev_a6d43286e794`) con servicios GATT 0x1800/0x1801/**0xFFE0**. Consecuencias: no expone perfil SPP → Windows nunca le crea puerto COM; iOS no lo muestra en Ajustes→Bluetooth; el procedimiento de modo-AT por botón no aplica.
 - *Impacto*: ninguno sobre el diseño — el módulo es puente transparente UART↔BLE; el driver `API_Bluetooth` funciona sin cambios. El cliente correcto es una app de terminal BLE, no un puerto COM clásico.
@@ -161,7 +161,149 @@ Durante la integración se encontraron **cuatro discrepancias relevantes**, toda
 
 Además se corrigió un defecto del propio diagnóstico: `HAL_UART_Receive` con tamaño fijo descartaba respuestas AT cortas — reemplazado por `HAL_UARTEx_ReceiveToIdle`.
 
-## 7. Trabajo restante / observaciones
+## 7. Arquitectura y filosofía de programación del firmware
+
+### 7.1 Organización en capas
+
+El firmware se organiza en **cuatro capas**, cada una conociendo solo la interfaz pública de la inferior:
+
+```
+APLICACIÓN   main.c  →  única capa que conoce el negocio
+DRIVERS API  API_*   →  8 módulos, uno por función/periférico
+HAL          HAL_*   →  biblioteca de ST
+HARDWARE     MCU + módulos
+```
+
+| Driver | Responsabilidad | API pública |
+|---|---|---|
+| `API_GPIO` | LEDs, botones, pines; `MX_GPIO_Init` vive en el driver, no en main | `writeLedOn/Off_GPIO`, `toggleLed_GPIO`, `readButton_GPIO` |
+| `API_delay` | Retardos no bloqueantes sobre `HAL_GetTick` | `delayInit`, `delayRead`, `delayWrite` |
+| `API_debounce` | MEF antirrebote 40 ms (usa `API_delay` internamente) | `debounceFSM_update`, `readKey` |
+| `API_Actuadores` | Relés sirena/ventilador | `sirenaOn/Off`, `ventiladorOn/Off` |
+| `API_GasMQ` | ADC del MQ-9: raw, promedio, umbral | `gasMQReadRaw`, `gasMQReadAvg` |
+| `API_I2C_LCD` | LCD HD44780 4-bit vía PCF8574 | `lcdInit`, `lcdPrint`, `lcdSetCursor` |
+| `API_Bluetooth` | UART del módulo BT: TX + RX por interrupción | `btSend`, `btReadCommand`, `btUpdate` |
+| `API_Alarma` | MEF pura de la alarma (no toca hardware) | `alarmaInit`, `alarmaUpdate`, `alarmaEstado` |
+
+### 7.2 Reglas de programación aplicadas
+
+**Un driver = una función bien delimitada.** Cada driver es dueño de su periférico y nada más: `API_Bluetooth` posee UART5, `API_GasMQ` posee el canal ADC, `API_I2C_LCD` posee I2C1, `API_GPIO` posee los GPIO (por eso `MX_GPIO_Init` se movió de `main.c` al driver). Cada recurso tiene un solo dueño.
+
+**Portable: nada atado a la placa.** Dentro de los `.c` no hay nombres de pines ni periféricos literales; todo llega por parámetro al inicializar:
+
+```c
+debounceFSM_init();
+gasMQInit(&hadc1, ADC_CHANNEL_0);     /* driver recibe handle + canal */
+btInit(&huart5);                    /* driver recibe la UART a usar   */
+actuadoresInit(releVent, releSirena);/* driver recibe sus pines        */
+lcdOk = lcdInit(&hi2c1, LCD_ADDR_PCF8574);
+alarmaInit();
+```
+
+El estado interno de cada driver vive en variables `static` del `.c` — encapsulado, invisible desde afuera. Consecuencia práctica: la corrección de las cargas cruzadas (D8) se resolvió intercambiando dos argumentos de `actuadoresInit`, sin tocar el driver.
+
+**Los drivers evolucionan y se reutilizan.** Se reutilizan tal cual drivers de las prácticas anteriores (`API_GPIO` de AFP3, `API_delay` de AFP4, `API_debounce` de AFP5). La composición es visible: `API_debounce` usa `API_delay` por dentro (un `delay_t` para los 40 ms) y la mini-MEF de los pitidos de sirena también lo reusa — un driver es una capa sobre la anterior, no código duplicado.
+
+**main.c limpio: solo drivers.** En el código de usuario de `main.c` no hay llamadas HAL ni pines literales: todo GPIO pasa por `API_GPIO`, todo timing por `API_delay`, todo periférico por su driver. Los valores de configuración son `#define` al tope (`GAS_UMBRAL`, `GAS_MUESTREO_MS`, `BEEP_*`, `BT_CMD_*`, `LCD_COLS`) y los pines usan los nombres generados por CubeMX (`LD1_Pin`, `USER_Btn_Pin`) — si el `.ioc` remapea un pin, el código lo sigue. El `while(1)` refleja el diagrama de flujo:
+
+```c
+while (1)
+{
+    /* 1. ENTRADAS: debounceFSM_update + btUpdate + ADC gas cada 100ms
+           + parseo del comando BT -> flags para la MEF                */
+    /* 2. MEF:      entradas{} -> alarmaUpdate() -> salidas{}
+                    si hubo transicion de estado -> beepStart()         */
+    /* 3. SALIDAS:  reles, notificacion BT, LEDs, LCD cada 500ms         */
+}
+```
+
+### 7.3 Patrones de código empleados
+
+**a) Retardo no bloqueante (API_delay):**
+
+```c
+delayInit(&gasDelay, GAS_MUESTREO_MS);     /* carga duracion, NO arranca */
+if (delayRead(&gasDelay))                  /* arma al 1er llamado, evalua */
+    gasNivel = gasMQReadAvg(GAS_MUESTRAS); /* y rearma solo al cumplirse  */
+```
+
+`delayInit` carga la duración con `running=false`; `delayRead` guarda `startTime = HAL_GetTick()` en su primer llamado, devuelve `true` una sola vez al cumplirse y se rearma. Así conviven ~6 retardos simultáneos sobre un solo SysTick, sin un solo `HAL_Delay` — si el lazo se bloqueara, morirían el BT, la barrera y el gas.
+
+**b) MEF pura con structs de inyección (API_Alarma):**
+
+```c
+const alarmaInputs_t entradas = {
+    .boton        = readKey(),
+    .cmdArm       = cmdArm,
+    .cmdDesarm    = cmdDesarm,
+    .cmdSilence   = cmdSilence,
+    .gasDetectado = (gasNivel > GAS_UMBRAL),
+    .intruso      = !readButton_GPIO(barreraIR)   /* activo-bajo */
+};
+alarmaOutputs_t salidas;
+alarmaUpdate(&entradas, &salidas);       /* logica pura, sin hardware */
+```
+
+El driver recibe las entradas ya elaboradas y devuelve las salidas pedidas (`sirena`, `ventilador`, `notificar`, `mensaje`) sin tocar un GPIO: la lógica de la alarma es testeable en PC sin placa. `main.c` es el único que sabe que `.intruso` viene de PA4 — la MEF solo ve "hubo intrusión sí/no".
+
+**c) Recepción serie por interrupción (API_Bluetooth):**
+
+```c
+/* En btInit: NVIC habilitado + primer recepcion armada por IT */
+HAL_NVIC_EnableIRQ(UART5_IRQn);
+HAL_UART_Receive_IT(btUart, &rxByteIt, 1);
+
+/* En stm32f4xx_it.c */
+void UART5_IRQHandler(void) { HAL_UART_IRQHandler(&huart5); }
+
+/* En el driver: la ISR le pertenece a su periferico */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef * huart) {
+    if (huart == btUart) {
+        btProcesarByte(rxByteIt);                 /* byte -> rxBuffer */
+        HAL_UART_Receive_IT(btUart, &rxByteIt, 1);/* rearmar          */
+    }
+}
+void HAL_UART_ErrorCallback(UART_HandleTypeDef * huart) {
+    if (huart == btUart)
+        HAL_UART_Receive_IT(btUart, &rxByteIt, 1);/* overrun: rearma  */
+}
+```
+
+División de responsabilidades: la ISR solo acumula bytes en el buffer (sin depender del ritmo del lazo) y el despacho del comando lo hace `btUpdate()` desde el lazo por `\n` o por silencio de línea de 150 ms.
+
+### 7.4 Comportamiento del sistema (reglas de la MEF)
+
+| Estado | Comportamiento |
+|---|---|
+| INICIANDO | Mensaje en LCD al energizar; transición automática a DESARMADO tras el precalentamiento |
+| DESARMADO | LD1 fijo; el gas se monitorea siempre, la barrera no dispara |
+| ARMADO | LD2 fijo + confirmación acústica (2 pitidos × 80 ms); la barrera ya dispara |
+| ALARMA | LD3 parpadea, LCD `ALARMA!`, sirena + extractor activos, notificación BT |
+
+Reglas implementadas:
+
+- La **barrera solo dispara en ARMADO** (una alarma desarmada no puede sonar por intrusión); el **gas dispara siempre**, incluso desarmado — es un riesgo que no espera a que el sistema esté armado.
+- `SILENCE` **no es desarmar**: apaga la sirena pero el extractor sigue y el sistema permanece en alarma.
+- `DESARM` desde alarma produce la confirmación larga (400 ms); si la alarma fue por gas y el gas sigue presente, **se rechaza** (`NO DESARMA: GAS PRESENTE`) — hay que ventilar primero.
+- Los tonos suenan por **transición de estado** de la MEF, no por el origen del comando — suenan igual por BT o por el botón USER.
+
+## 8. Fundamentos de las decisiones de diseño e implementación
+
+- **Drivers en vez de código monolítico** — portabilidad y claridad: un driver = una función, nada hardcodeado, la lógica se testea sin placa.
+- **MEF como lógica pura separada** — el par `entradas→salidas` se verifica sin hardware; `main.c` solo cablea el mundo físico.
+- **Cero `HAL_Delay`** — bloquearía el lazo: el BT, la barrera y el gas dejarían de atenderse. Todo el timing corre por `API_delay` cooperativo.
+- **RX por interrupción** — el polling de 1 byte/iteración pierde bytes cuando el lazo está ocupado (overrun, ver D9); la ISR los captura siempre.
+- **`HAL_UART_ErrorCallback` rearma el RX** — un overrun no mata el canal de recepción.
+- **Open-drain en los relés** — sin JD-VCC, el nivel alto de 3.3 V deja ~1.7 V residuales en el opto; open-drain flota a 5 V y apaga limpio.
+- **Barrera a 3.3 V** — PA4 es TTa y no tolera 5 V; el módulo alimentado a 3.3 V entrega su salida en ese dominio.
+- **Divisor resistivo en el gas** — el AO del MQ-9 llega a ~5 V y el ADC corta en 3.3 V.
+- **Pines por parámetro al init** — el mismo driver sirve en otra placa sin editar una línea: solo cambia la llamada.
+- **Nombres CubeMX (`LD1_Pin`) en vez de literales** — el `.ioc` genera los nombres; usarlos evita constantes sueltas y el código sigue al pin si se remapea.
+- **Vector de LEDs `leds[]` + `LED_COUNT`** — la aplicación quedó genérica: agregar un LED es un elemento más del vector.
+- **Beeps con mini-MEF y no `HAL_Delay(80)`** — el delay bloquearía el sistema 80 ms; la MEF deja correr todo lo demás mientras suena.
+- **CubeMX solo para inicialización** — el `.ioc` genera clocks/pines/periféricos; la lógica es toda escrita a mano.
+
+## 9. Trabajo restante / observaciones
 
 - Todas las interfaces quedaron verificadas con cargas reales y el sistema montado en la maqueta.
 - En la versión final entregada se retiraron de `main.c` los bloques de diagnóstico `BT_RESCUE` y `LCD_SCAN` (usaban HAL directo y pines literales; se conservaron durante el desarrollo por decisión del grupo).
@@ -169,7 +311,7 @@ Además se corrigió un defecto del propio diagnóstico: `HAL_UART_Receive` con 
 - Observación: al desexcitar el relé se detectó una caída puntual del vínculo BLE (posible pico en el rail de 5V compartido con las bobinas). Mitigación sugerida: alimentar el módulo BLE desde el regulador de la placa (CN8-9) y/o capacitor 100-470 µF + 100 nF en sus pines de alimentación.
 - Funcionalidad agregada durante el ensayo (no prevista en el diseño original): tonos de confirmación acústica por transición de estado (ARM = 2×80 ms, DESARM = 1×400 ms) generados accionando el relé de sirena con una mini-MEF no bloqueante — sonido distintivo sin hardware adicional.
 
-## 8. Conclusiones
+## 10. Conclusiones
 
 El sistema quedó **integrado y verificado de punta a punta**: comunicación BLE bidireccional con comandos en ráfaga, display I²C @0x27, cadena analógica del MQ-9 calibrada con datos reales (`GAS_UMBRAL`=1200 sobre baseline 464/pico 2679), barrera IR activo-baja a 3.3V, y etapa de potencia con ambos relés accionando las cargas reales en la secuencia completa ARM → ALARMA → SILENCE → DESARM, incluida la regla de seguridad que rechaza el desarmado con gas presente.
 

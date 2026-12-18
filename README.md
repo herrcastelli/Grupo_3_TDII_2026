@@ -118,6 +118,5 @@ Detalles de implementacion:
   estímulo de alcohol a 12 cm).
 
 Documentacion: `informes/AFP_6..8_Grupo_3_2026.pdf` (propuesta de hardware,
-diseno de software y ensayo/montaje) + `DOCUMENTACION_Proyecto_Final_Grupo_3_2026.pdf`
-(referencia tecnica completa del sistema con los fundamentos de cada decision
-de diseno e implementacion).
+diseno de software y ensayo/montaje — el informe final AFP8 incluye la
+arquitectura del firmware y los fundamentos de cada decision tomada).
