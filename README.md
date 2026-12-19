@@ -120,3 +120,10 @@ Detalles de implementacion:
 Documentacion: `informes/AFP_6..8_Grupo_3_2026.pdf` (propuesta de hardware,
 diseno de software y ensayo/montaje — el informe final AFP8 incluye la
 arquitectura del firmware y los fundamentos de cada decision tomada).
+
+## Entrega del proyecto final
+
+- `Informe_Alarma_Ambiental_Grupo_3.pdf` (en `informes/`): informe del
+  proyecto con mediciones, arquitectura del firmware y referencias.
+- `Exposicion_Alarma_Ambiental_Grupo_3.pdf`: presentacion del proyecto.
+- `Proyecto_Grupo_3_TDII.mp4`: video del sistema funcionando en la maqueta.
