@@ -1,0 +1,3 @@
+import type { Metadata } from 'next';
+export const metadata:Metadata={title:'Paola Aromas · Perfumes y detalles para regalar',description:'Perfumes, regalería y decoración. Termas de Río Hondo.'};
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="es-AR"><head><link rel="stylesheet" href="/style.css"/><link rel="stylesheet" href="/boutique.css?v=boutique-1"/></head><body>{children}</body></html>}

@@ -1,0 +1,7 @@
+{
+  "account_id": "YOUR_ACCOUNT_ID",
+  "database_id": "YOUR_D1_DATABASE_ID",
+  "database_name": "paola-aromas-db",
+  "bucket_name": "paola-aromas-files",
+  "worker_name": "paola-aromas"
+}
