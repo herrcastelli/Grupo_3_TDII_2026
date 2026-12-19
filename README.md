@@ -126,4 +126,4 @@ arquitectura del firmware y los fundamentos de cada decision tomada).
 - `Informe_Alarma_Ambiental_Grupo_3.pdf` (en `informes/`): informe del
   proyecto con mediciones, arquitectura del firmware y referencias.
 - `Exposicion_Alarma_Ambiental_Grupo_3.pdf`: presentacion del proyecto.
-- `Proyecto_Grupo_3_TDII.mp4`: video del sistema funcionando en la maqueta.
+- [Video de la presentación del trabajo práctico](Video_de_la_presentacion_del_trabajo_practico/Proyecto_Grupo_3_TDII.mp4): funcionamiento del sistema en la maqueta.
